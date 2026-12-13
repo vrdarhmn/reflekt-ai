@@ -200,4 +200,4 @@ Built with [MediaPipe](https://developers.google.com/mediapipe),
 ## License
 
 [MIT](LICENSE): free to use, change and share, as long as the copyright notice
-stays. Copyright (c) 2026 Warda and Souljad.
+stays. Copyright (c) 2026 Warda and Sajjad.
