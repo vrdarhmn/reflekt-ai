@@ -242,6 +242,7 @@ class SkinAnalysisModule:
                 result = self.analyzer.analyze(frame)
                 if result:
                     self.result = result
+                    self.result_frame = frame.copy()
                     self.state = "results"
                     add_skin_session(self.profile, {
                         "skin_type": result['skin_type'],
@@ -324,26 +325,33 @@ class SkinAnalysisModule:
         pad = 60
         col_w = (SCREEN_WIDTH - pad * 3) // 2
 
-        # Left: camera with spot overlay
+        # Left: the analysed photo with the spots marked on it
         left_x, left_y = pad, 100
-        prev_w, prev_h = col_w, 380
+        box_w, box_h = col_w, 380
 
-        frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        # Use the frame that was analysed, so the marks stay on the face even
+        # if the person has moved since (the live frame no longer matches)
+        shown = getattr(self, "result_frame", None)
+        if shown is None:
+            shown = frame
+        frame_marked = cv2.cvtColor(shown, cv2.COLOR_BGR2RGB)
 
-        # Draw spot markers on frame
-        frame_marked = frame_rgb.copy()
-        scale_x = prev_w / frame.shape[1]
-        scale_y = prev_h / frame.shape[0]
+        # Spot positions are in the analysed frame's own pixels: mark them
+        # before resizing (they used to be scaled twice and land off the face)
         for sx, sy, stype in r.get('spot_locations', [])[:15]:
-            draw_x = int(sx * scale_x)
-            draw_y = int(sy * scale_y)
             color = (255, 80, 80) if stype == 'red' else (80, 80, 255)
-            cv2.circle(frame_marked, (draw_x, draw_y), 6, color, 2)
+            cv2.circle(frame_marked, (int(sx), int(sy)), 7, color, 2)
+
+        # Keep the photo's shape instead of stretching it into the box
+        fh, fw = frame_marked.shape[:2]
+        scale = min(box_w / fw, box_h / fh)
+        prev_w, prev_h = int(fw * scale), int(fh * scale)
+        img_x = left_x + (box_w - prev_w) // 2
 
         frame_resized = cv2.resize(frame_marked, (prev_w, prev_h))
         surf = pygame.surfarray.make_surface(np.rot90(frame_resized))
-        draw_shadow(self.screen, (left_x, left_y, prev_w, prev_h), 12)
-        self.screen.blit(surf, (left_x, left_y))
+        draw_shadow(self.screen, (img_x, left_y, prev_w, prev_h), 12)
+        self.screen.blit(surf, (img_x, left_y))
 
         # Skin type pill
         draw_pill(self.screen, r['skin_type'], left_x, left_y + prev_h + 16,

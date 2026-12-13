@@ -4,6 +4,7 @@
 import sys
 import os
 import time
+import shutil
 import subprocess
 import pygame
 import cv2
@@ -15,6 +16,8 @@ sys.path.insert(0, ROOT)
 from config import (
     SCREEN_WIDTH, SCREEN_HEIGHT, FPS, FULLSCREEN,
     CAMERA_WIDTH, CAMERA_HEIGHT, CAMERA_FPS,
+    CAMERA_SOURCE, CAMERA_INDEX, ROTATE_PI_CAMERA,
+    PAUSE_CURSOR_WHILE_TRACKING, MOUSE_FALLBACK,
     COLOR_BG, COLOR_TEXT_SECONDARY, FONT_TINY
 )
 
@@ -55,98 +58,199 @@ def load_module(module_id, screen, profile):
 # ─────────────────────────────────────────────────────────────
 # Camera
 # ─────────────────────────────────────────────────────────────
-def open_camera():
+class PiCameraStream:
+    """Pi Camera through `rpicam-vid`, read as a stream of JPEG frames."""
 
-    class PiCameraStream:
+    def __init__(self):
 
-        def __init__(self):
+        self.command = [
+            "rpicam-vid",
+            "-t", "0",
+            "--nopreview",
+            "--inline",
 
-            self.command = [
-                "rpicam-vid",
-                "-t", "0",
-                "--nopreview",
-                "--inline",
+            "--width", str(CAMERA_WIDTH),
+            "--height", str(CAMERA_HEIGHT),
 
-                "--width", "640",
-                "--height", "480",
+            "--framerate", "40",
 
-                "--framerate", "40",
+            "--buffer-count", "1",
 
-                "--buffer-count", "1",
+            "--codec", "mjpeg",
 
-                "--codec", "mjpeg",
+            "--quality", "18",
 
-                "--quality", "18",
+            "-o", "-"
+        ]
 
-                "-o", "-"
-            ]
+        print("[Camera] Starting Pi Camera stream...")
 
-            print("[Camera] Starting Pi Camera stream...")
+        self.process = subprocess.Popen(
+            self.command,
+            stdout=subprocess.PIPE,
+            bufsize=10**8
+        )
 
-            self.process = subprocess.Popen(
-                self.command,
-                stdout=subprocess.PIPE,
-                bufsize=10**8
-            )
+        self.buffer = b""
 
-            self.buffer = b""
+    def isOpened(self):
+        return self.process.poll() is None
 
-        def isOpened(self):
-            return True
+    def read(self):
 
-        def read(self):
+        while True:
 
-            while True:
+            chunk = self.process.stdout.read1(1024)
 
-                self.buffer += self.process.stdout.read1(1024)
+            if not chunk:
+                # rpicam-vid stopped: don't spin forever
+                return False, None
 
-                start = self.buffer.find(b'\xff\xd8')
-                end = self.buffer.find(b'\xff\xd9')
+            self.buffer += chunk
 
-                if start != -1 and end != -1:
+            start = self.buffer.find(b'\xff\xd8')
+            end = self.buffer.find(b'\xff\xd9')
 
-                    jpg = self.buffer[start:end + 2]
-                    self.buffer = self.buffer[end + 2:]
+            if start != -1 and end != -1:
 
-                    frame = cv2.imdecode(
-                        np.frombuffer(jpg, dtype=np.uint8),
-                        cv2.IMREAD_COLOR
-                    )
+                jpg = self.buffer[start:end + 2]
+                self.buffer = self.buffer[end + 2:]
 
-                    if frame is not None:
+                frame = cv2.imdecode(
+                    np.frombuffer(jpg, dtype=np.uint8),
+                    cv2.IMREAD_COLOR
+                )
 
+                if frame is not None:
+
+                    if ROTATE_PI_CAMERA:
                         # upside-down camera fix
                         frame = cv2.rotate(frame, cv2.ROTATE_180)
 
-                        return True, frame
+                    return True, frame
 
-        def release(self):
+    def release(self):
 
-            try:
-                self.process.terminate()
-            except:
-                pass
+        try:
+            self.process.terminate()
+        except Exception:
+            pass
 
-    return PiCameraStream()
+
+class FileCamera:
+    """A photo or video file that stands in for the camera (testing and demos)."""
+
+    IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".bmp", ".webp")
+
+    def __init__(self, path):
+        self.path = path
+        self.image = None
+        self.video = None
+        if path.lower().endswith(self.IMAGE_EXTS):
+            self.image = cv2.imread(path)
+        else:
+            self.video = cv2.VideoCapture(path)
+        self._last_read = 0.0
+
+    def isOpened(self):
+        if self.image is not None:
+            return True
+        return self.video is not None and self.video.isOpened()
+
+    def read(self):
+        if self.image is not None:
+            return True, self.image.copy()
+        ok, frame = self.video.read()
+        if not ok:
+            # loop the video
+            self.video.set(cv2.CAP_PROP_POS_FRAMES, 0)
+            ok, frame = self.video.read()
+        return ok, frame
+
+    def release(self):
+        if self.video is not None:
+            self.video.release()
+
+
+def _open_webcam(index):
+    # DirectShow opens much faster than the default backend on Windows
+    backend = cv2.CAP_DSHOW if sys.platform == "win32" else cv2.CAP_ANY
+    cap = cv2.VideoCapture(index, backend)
+    if not cap.isOpened():
+        cap = cv2.VideoCapture(index)
+    if cap.isOpened():
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, CAMERA_WIDTH)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, CAMERA_HEIGHT)
+        cap.set(cv2.CAP_PROP_FPS, CAMERA_FPS)
+        print(f"[Camera] Webcam {index} opened")
+        return cap
+    print(f"[Camera] Could not open webcam {index}; running without a camera")
+    return None
+
+
+def open_camera():
+    """Pick the camera from config.CAMERA_SOURCE (or the REFLEKT_CAMERA variable)."""
+
+    source = str(CAMERA_SOURCE).strip()
+
+    if source and os.path.isfile(source):
+        print(f"[Camera] Using file as camera: {source}")
+        return FileCamera(source)
+
+    if source.isdigit():
+        return _open_webcam(int(source))
+
+    if source == "pi" or (source == "auto" and shutil.which("rpicam-vid")):
+        return PiCameraStream()
+
+    if source not in ("", "auto"):
+        print(f"[Camera] '{source}' is not a file or webcam number; trying the webcam")
+
+    return _open_webcam(CAMERA_INDEX)
 
 
 # ─────────────────────────────────────────────────────────────
 # Main
 # ─────────────────────────────────────────────────────────────
-def main():
+def _tracking_busy(module_id, module):
+    """True while a module is busy with its own camera tracking."""
+    state = getattr(module, "state", None)
+    return (module_id == "skin" and state == "scanning") or \
+           (module_id == "gym" and state == "workout")
+
+
+def _idle_on_menu(module_id, module):
+    """True when a camera module is just sitting on a menu or result screen."""
+    state = getattr(module, "state", None)
+    if module_id == "skin":
+        return state == "results"
+    if module_id == "gym":
+        return state in ("select", "done")
+    return False
+
+
+def main(on_frame=None):
+    """
+    Run the mirror. `on_frame(app)` is an optional hook called once per frame
+    (used by the automatic tests); return False from it to stop.
+    """
 
     pygame.init()
 
-    pygame.display.set_caption("Smart Mirror")
+    pygame.display.set_caption("Reflekt AI — Smart Mirror")
 
-    pygame.mouse.set_visible(False)
-
-    flags = pygame.FULLSCREEN | pygame.HWSURFACE | pygame.DOUBLEBUF if FULLSCREEN else 0
+    if FULLSCREEN:
+        flags = pygame.FULLSCREEN | pygame.HWSURFACE | pygame.DOUBLEBUF
+    else:
+        # A 1920x1080 window scaled down to fit a laptop screen
+        flags = pygame.SCALED | pygame.RESIZABLE
 
     screen = pygame.display.set_mode(
         (SCREEN_WIDTH, SCREEN_HEIGHT),
         flags
     )
+
+    pygame.mouse.set_visible(False)
 
     clock = pygame.time.Clock()
 
@@ -159,27 +263,40 @@ def main():
 
     cursor = HandCursor()
 
-    cursor_enabled = True
+    app = {
+        "state": "profile",
+        "profile": None,
+        "home": None,
+        "module": None,
+        "module_id": None,
+        "screen": screen,
+        "frame_no": 0,
+    }
 
-    APP_STATE = "profile"
+    last_action_time = time.time()
+    MODULE_TIMEOUT = 45   # seconds idle on a camera module's menu → home
 
-    profile = None
-    home = None
-
-    active_module = None
-    active_module_id = None
-
-    module_start_time = 0
-    MODULE_TIMEOUT = 45
+    mouse_pos = None
+    mouse_until = 0.0     # the mouse steers the cursor until this time
 
     profile_screen = ProfileScreen(screen)
+
+    def leave_module():
+        if app["module"]:
+            try:
+                app["module"].release()
+            except Exception:
+                pass
+        app["module"] = None
+        app["module_id"] = None
+        app["state"] = "home"
 
     # Splash
     screen.fill(COLOR_BG)
 
     draw_text(
         screen,
-        "Smart Mirror",
+        "Reflekt AI",
         SCREEN_WIDTH // 2,
         SCREEN_HEIGHT // 2 - 60,
         size=64,
@@ -199,27 +316,33 @@ def main():
 
     pygame.display.flip()
 
-    time.sleep(0.8)
+    if on_frame is None:
+        time.sleep(0.8)
 
     running = True
 
     while running:
 
-        dt = clock.tick(FPS)
+        clock.tick(FPS)
 
         # Camera
+        frame = None
+
         if cap and cap.isOpened():
 
             ret, frame = cap.read()
 
             if not ret:
-                frame = blank_frame.copy()
+                frame = None
 
-        else:
+        if frame is None:
             frame = blank_frame.copy()
 
-        # Cursor
-        if cursor_enabled:
+        # Hand cursor (can be paused on a slow Pi while a module tracks)
+        paused = PAUSE_CURSOR_WHILE_TRACKING and app["state"] == "module" and \
+            _tracking_busy(app["module_id"], app["module"])
+
+        if not paused:
 
             cx, cy, is_clicking, click_fired, go_back, go_home = cursor.update(frame)
 
@@ -233,7 +356,7 @@ def main():
             go_back = False
             go_home = False
 
-        # Events
+        # Events: keyboard and mouse backups
         for event in pygame.event.get():
 
             if event.type == pygame.QUIT:
@@ -241,34 +364,54 @@ def main():
 
             if event.type == pygame.KEYDOWN:
 
+                typing = app["state"] == "profile" and profile_screen.state != "select"
+
                 if event.key == pygame.K_ESCAPE:
                     running = False
 
-                if event.key == pygame.K_F11:
+                elif event.key == pygame.K_F11:
                     pygame.display.toggle_fullscreen()
 
-                if event.key == pygame.K_BACKSPACE and APP_STATE == "module":
+                elif event.key == pygame.K_BACKSPACE and app["state"] == "module":
+                    go_back = True
 
-                    if active_module:
+                elif event.key == pygame.K_h and not typing:
+                    go_home = True
 
-                        try:
-                            active_module.release()
-                        except:
-                            pass
+            if MOUSE_FALLBACK:
 
-                        active_module = None
+                if event.type == pygame.MOUSEMOTION:
+                    mouse_pos = event.pos
+                    mouse_until = time.time() + 3.0
 
-                    cursor_enabled = True
+                elif event.type == pygame.MOUSEBUTTONDOWN:
+                    mouse_pos = event.pos
+                    mouse_until = time.time() + 3.0
+                    if event.button == 1:
+                        click_fired = True
+                    elif event.button == 3:
+                        go_back = True
 
-                    APP_STATE = "home"
-
-            if APP_STATE == "profile":
+            if app["state"] == "profile":
                 profile_screen.handle_event(event)
+
+        if MOUSE_FALLBACK and mouse_pos and time.time() < mouse_until:
+            cx, cy = mouse_pos
+            cursor.cursor_x, cursor.cursor_y = cx, cy
+            cursor._raw_x, cursor._raw_y = cx, cy
+
+        if click_fired or go_back or go_home:
+            last_action_time = time.time()
+
+        # Open palm (or H) → home screen from inside a module
+        if go_home and app["state"] == "module":
+            leave_module()
+            go_back = False
 
         # ─────────────────────────────────────────────
         # PROFILE
         # ─────────────────────────────────────────────
-        if APP_STATE == "profile":
+        if app["state"] == "profile":
 
             result = profile_screen.update(
                 cx,
@@ -281,25 +424,25 @@ def main():
 
             if result is not None:
 
-                profile = result
+                app["profile"] = result
 
-                home = HomeScreen(screen, profile)
+                app["home"] = HomeScreen(screen, result)
 
-                APP_STATE = "home"
+                app["state"] = "home"
 
         # ─────────────────────────────────────────────
         # HOME
         # ─────────────────────────────────────────────
-        elif APP_STATE == "home":
+        elif app["state"] == "home":
 
-            selected = home.update(
+            selected = app["home"].update(
                 cx,
                 cy,
                 click_fired,
                 go_back
             )
 
-            home.draw(cx, cy)
+            app["home"].draw(cx, cy)
 
             if selected:
 
@@ -317,49 +460,34 @@ def main():
 
                 pygame.display.flip()
 
-                mod = load_module(selected, screen, profile)
+                mod = load_module(selected, screen, app["profile"])
 
                 if mod:
 
-                    active_module = mod
-                    active_module_id = selected
+                    app["module"] = mod
+                    app["module_id"] = selected
 
-                    module_start_time = time.time()
+                    last_action_time = time.time()
 
-                    # ONLY disable cursor for camera-heavy modules
-                    if selected in ["gym", "skin"]:
-                        cursor_enabled = False
-                    else:
-                        cursor_enabled = True
-
-                    APP_STATE = "module"
+                    app["state"] = "module"
 
         # ─────────────────────────────────────────────
         # MODULE
         # ─────────────────────────────────────────────
-        elif APP_STATE == "module":
+        elif app["state"] == "module":
 
-            # Auto timeout ONLY for camera-heavy modules
-            if active_module_id in ["gym", "skin"]:
+            # Back to home after a while idle on a camera module's menu,
+            # but never in the middle of a scan or a workout
+            if _idle_on_menu(app["module_id"], app["module"]) and \
+                    time.time() - last_action_time > MODULE_TIMEOUT:
 
-                if time.time() - module_start_time > MODULE_TIMEOUT:
+                print("[Module] Idle timeout, back to home")
 
-                    print("[Module] Timeout return to home")
+                leave_module()
 
-                    try:
-                        active_module.release()
-                    except:
-                        pass
+            if app["module"]:
 
-                    active_module = None
-
-                    cursor_enabled = True
-
-                    APP_STATE = "home"
-
-            if active_module:
-
-                result = active_module.update(
+                result = app["module"].update(
                     frame,
                     cx,
                     cy,
@@ -367,33 +495,26 @@ def main():
                     go_back
                 )
 
-                active_module.draw(
+                app["module"].draw(
                     frame,
                     cx,
                     cy
                 )
 
                 if result == "back":
+                    leave_module()
 
-                    try:
-                        active_module.release()
-                    except:
-                        pass
-
-                    active_module = None
-
-                    cursor_enabled = True
-
-                    APP_STATE = "home"
+            if app["state"] == "home":
+                app["home"].draw(cx, cy)
 
         # Draw cursor
-        if cursor_enabled:
+        if not paused:
             cursor.draw_cursor(screen, pygame)
 
         # FPS
         draw_text(
             screen,
-            f"{cursor.fps:.0f} fps | {'✋' if cursor.hand_detected else '   '}",
+            f"{cursor.fps:.0f} fps | {'hand' if cursor.hand_detected else '    '}",
             SCREEN_WIDTH - 140,
             SCREEN_HEIGHT - 32,
             size=FONT_TINY,
@@ -402,32 +523,38 @@ def main():
 
         pygame.display.flip()
 
+        app["frame_no"] += 1
+
+        if on_frame is not None and on_frame(app) is False:
+            running = False
+
     # Cleanup
-    if active_module:
+    if app["module"]:
 
         try:
-            active_module.release()
-        except:
+            app["module"].release()
+        except Exception:
             pass
 
     try:
         cursor.release()
-    except:
+    except Exception:
         pass
 
     if cap:
 
         try:
             cap.release()
-        except:
+        except Exception:
             pass
 
     pygame.quit()
 
     print("Smart Mirror closed cleanly.")
 
-    sys.exit(0)
+    return app
 
 
 if __name__ == "__main__":
     main()
+    sys.exit(0)

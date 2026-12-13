@@ -283,10 +283,13 @@ class ExerciseCounter:
         shoulder = lm_to_xy(lm[MP.LEFT_SHOULDER], w, h)
         wrist    = lm_to_xy(lm[MP.LEFT_WRIST], w, h)
 
-        angle = calc_angle(elbow, shoulder, wrist)
+        # Elbow angle: ~90° at the start (hands by the shoulders),
+        # ~170° with the arm straight overhead. (It used to measure the
+        # angle at the shoulder, which never reached 160°, so no rep counted.)
+        angle = calc_angle(shoulder, elbow, wrist)
         self.angle = angle
 
-        if angle < 80:
+        if angle < 100:
             self.stage = "down"
         if angle > 160 and self.stage == "down":
             self.stage = "up"

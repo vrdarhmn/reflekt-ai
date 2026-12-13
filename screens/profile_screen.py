@@ -10,7 +10,8 @@ from core.ui import (draw_rounded_rect, draw_text, draw_text_wrapped,
                       draw_shadow, Button, BackButton, get_font,
                       TextInput, draw_pill)
 from core.profiles import (list_profiles, load_profile, create_profile,
-                            get_guest_profile, profile_exists)
+                            get_guest_profile, profile_exists,
+                            is_valid_name)
 
 
 STATES = ["select", "new_user_form", "new_user_stats"]
@@ -88,6 +89,12 @@ class ProfileScreen:
             self.error_msg = ""
             return None
 
+        # A hand-gesture click on a text box selects it, same as a mouse click
+        if click_fired:
+            for inp in self._inputs():
+                if inp.rect.collidepoint(cursor_x, cursor_y):
+                    self._focus(inp)
+
         if self.state == "select":
             return self._update_select(cursor_x, cursor_y, click_fired)
 
@@ -99,6 +106,17 @@ class ProfileScreen:
 
         return None
 
+    def _inputs(self):
+        if self.state == "new_user_form":
+            return [self.inp_name]
+        if self.state == "new_user_stats":
+            return [self.inp_age, self.inp_height, self.inp_weight]
+        return []
+
+    def _focus(self, inp):
+        for other in (self.inp_name, self.inp_age, self.inp_height, self.inp_weight):
+            other.active = other is inp
+
     # ---------------------------------------------------------------- #
     def _update_select(self, cx, cy, click):
         if click:
@@ -109,6 +127,7 @@ class ProfileScreen:
             if self.btn_new.is_hovered(cx, cy):
                 self.state = "new_user_form"
                 self.error_msg = ""
+                self._focus(self.inp_name)
                 return None
             # Existing profile tiles
             for i, name in enumerate(self.profiles):
@@ -134,12 +153,15 @@ class ProfileScreen:
                 name = self.inp_name.text.strip()
                 if not name:
                     self.error_msg = "Please enter a name"
+                elif not is_valid_name(name):
+                    self.error_msg = "Use letters, numbers and spaces only"
                 elif profile_exists(name):
                     self.error_msg = f'Profile "{name}" already exists'
                 else:
                     self._pending_profile = create_profile(name)
                     self.state = "new_user_stats"
                     self.error_msg = ""
+                    self._focus(self.inp_age)
             if self.back_btn.is_hovered(cx, cy):
                 self.state = "select"
         return None

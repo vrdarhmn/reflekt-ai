@@ -1,5 +1,6 @@
 # core/ui.py — Shared Apple-style minimal UI components for pygame
 
+import os
 import pygame
 import math
 import time
@@ -15,14 +16,144 @@ from config import (
 # ------------------------------------------------------------------ #
 _font_cache = {}
 
+
+_WIN_FONTS = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
+# pygame's lookup maps "arial" to Arial *Narrow* on Windows, so name the files
+_WIN_FILES = {
+    ("arial", False): "arial.ttf", ("arial", True): "arialbd.ttf",
+    ("segoeuisymbol", False): "seguisym.ttf", ("segoeuiemoji", False): "seguiemj.ttf",
+}
+
+
+def _find(name, bold=False):
+    exact = _WIN_FILES.get((name, bold))
+    if exact and os.path.isfile(os.path.join(_WIN_FONTS, exact)):
+        return os.path.join(_WIN_FONTS, exact)
+    path = pygame.font.match_font(name, bold=bold)
+    if path and "arialn" in os.path.basename(path).lower():
+        return None   # a stand-in pygame picked, not the font asked for
+    return path
+
+
+def _first_font(names, bold=False):
+    """Path of the first installed font from `names`, or None."""
+    for name in names:
+        path = _find(name, bold=bold)
+        if path:
+            return path
+    return None
+
+
+def _all_fonts(names):
+    paths = []
+    for name in names:
+        path = _find(name)
+        if path and path not in paths:
+            paths.append(path)
+    return paths
+
+
+# The layout was designed on the Pi with pygame's built-in FreeSans
+# (a Helvetica look-alike). Arial has almost the same size, so text fits the
+# same way on Windows; the Pi keeps FreeSans exactly as before.
+_TEXT_FONTS = ["helveticaneue", "arial"]
+_BUILTIN_FONT = os.path.join(os.path.dirname(pygame.__file__),
+                             pygame.font.get_default_font())
+# Icons (✦ ◈ ❋ ◎ ◐) and emoji are missing from text fonts and show as boxes;
+# these are tried in order for any text the main font can't draw.
+_SYMBOL_FONTS = ["segoeuisymbol", "segoeuiemoji", "dejavusans",
+                 "notosanssymbols2", "notoemoji", "symbola"]
+
+
+def _missing_box(font):
+    return pygame.image.tostring(font.render("\U000F0000", True, (0, 0, 0)), "RGBA")
+
+
+def _can_draw(font, ch, cache, box):
+    if ch.isascii() or ch in "\u200d\ufe0f":
+        return True
+    if ch not in cache:
+        drawn = pygame.image.tostring(font.render(ch, True, (0, 0, 0)), "RGBA")
+        cache[ch] = drawn != box
+    return cache[ch]
+
+
+class _FallbackFont(pygame.font.Font):
+    """A font that draws text it lacks symbols for with a symbol font instead."""
+
+    def __init__(self, path, size, symbol_paths):
+        super().__init__(path, size)
+        self._size = size
+        self._symbol_paths = symbol_paths
+        self._fallbacks = None        # [(font, cache, box)], made on first need
+        self._cache = {}
+        self._box = None
+
+    def _main_can_draw(self, text):
+        if self._box is None:
+            self._box = pygame.image.tostring(
+                super().render("\U000F0000", True, (0, 0, 0)), "RGBA")
+        return all(_can_draw(_Plain(self), c, self._cache, self._box) for c in text)
+
+    def _pick(self, text):
+        if not isinstance(text, str) or text.isascii() or self._main_can_draw(text):
+            return None
+        if self._fallbacks is None:
+            self._fallbacks = []
+            for p in self._symbol_paths:
+                try:
+                    f = pygame.font.Font(p, self._size)
+                    self._fallbacks.append((f, {}, _missing_box(f)))
+                except Exception:
+                    pass
+        for f, cache, box in self._fallbacks:
+            if all(_can_draw(f, c, cache, box) for c in text):
+                return f
+        return self._fallbacks[0][0] if self._fallbacks else None
+
+    def render(self, text, antialias, color, background=None):
+        alt = self._pick(text)
+        if alt is not None:
+            if self.get_bold():
+                alt.set_bold(True)
+            return alt.render(text, antialias, color, background)
+        return super().render(text, antialias, color, background)
+
+    def size(self, text):
+        alt = self._pick(text)
+        if alt is not None:
+            return alt.size(text)
+        return super().size(text)
+
+
+class _Plain:
+    """Lets _can_draw call the real (non-fallback) render of a _FallbackFont."""
+
+    def __init__(self, font):
+        self._font = font
+
+    def render(self, *args):
+        return pygame.font.Font.render(self._font, *args)
+
+
 def get_font(size, bold=False):
     key = (size, bold)
     if key not in _font_cache:
+        path = _first_font(_TEXT_FONTS, bold=bold) or _BUILTIN_FONT
+        px = size
+        if path != _BUILTIN_FONT:
+            # shrink until it is no taller than FreeSans at this size, so
+            # every screen keeps the spacing it was designed with
+            target = pygame.font.Font(_BUILTIN_FONT, size).get_height()
+            while px > 6 and pygame.font.Font(path, px).get_height() > target:
+                px -= 1
         try:
-            # Try SF-style system font first
-            _font_cache[key] = pygame.font.SysFont('helveticaneue', size, bold=bold)
-        except:
-            _font_cache[key] = pygame.font.SysFont('helvetica', size, bold=bold)
+            font = _FallbackFont(path, px, _all_fonts(_SYMBOL_FONTS))
+        except Exception:
+            font = pygame.font.SysFont(None, size, bold=bold)
+        if bold and path == _BUILTIN_FONT:
+            font.set_bold(True)
+        _font_cache[key] = font
     return _font_cache[key]
 
 

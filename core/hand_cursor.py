@@ -13,6 +13,7 @@ from config import (
     SCREEN_WIDTH,
     SCREEN_HEIGHT,
     CLICK_HOLD_FRAMES,
+    GESTURE_HOLD_FRAMES,
     CURSOR_SIZE,
     CURSOR_COLOR,
     CURSOR_CLICK_COLOR
@@ -51,6 +52,8 @@ class HandCursor:
         self.go_home = False
 
         self._click_counter = 0
+        self._fist_counter = 0
+        self._palm_counter = 0
 
         # FPS
         self._prev_time = time.time()
@@ -93,6 +96,8 @@ class HandCursor:
             self.last_landmarks = None
 
             self._click_counter = 0
+            self._fist_counter = 0
+            self._palm_counter = 0
             self.is_clicking = False
 
             return (
@@ -114,7 +119,14 @@ class HandCursor:
         def tip_up(tip_id, pip_id):
             return lm.landmark[tip_id].y < lm.landmark[pip_id].y
 
-        thumb_up = lm.landmark[4].x < lm.landmark[3].x
+        # Thumb is out when its tip is farther from the pinky knuckle than
+        # its middle joint is. Works for left and right hands alike (the old
+        # x-comparison only worked for one hand, so a fist often wasn't seen).
+        def dist(a, b):
+            pa, pb = lm.landmark[a], lm.landmark[b]
+            return ((pa.x - pb.x) ** 2 + (pa.y - pb.y) ** 2) ** 0.5
+
+        thumb_up = dist(4, 17) > dist(3, 17)   # fist ≈ 0.7, thumb out ≈ 1.2+
 
         index_up = tip_up(8, 6)
         middle_up = tip_up(12, 10)
@@ -185,8 +197,14 @@ class HandCursor:
         if self.is_clicking and not was_clicking:
             self.click_just_fired = True
 
-        self.go_back = fist
-        self.go_home = open_palm
+        # Back and home must be held for GESTURE_HOLD_FRAMES and fire once,
+        # like a click, so a hand that only looks like a fist or a palm for a
+        # moment doesn't throw the user out of a scan or a workout.
+        self._fist_counter = self._fist_counter + 1 if fist else 0
+        self._palm_counter = self._palm_counter + 1 if open_palm else 0
+
+        self.go_back = self._fist_counter == GESTURE_HOLD_FRAMES
+        self.go_home = self._palm_counter == GESTURE_HOLD_FRAMES
 
         return (
             self.cursor_x,

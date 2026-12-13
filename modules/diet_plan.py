@@ -407,17 +407,15 @@ class DietPlanModule:
         meals = p['meals']
         meal_y = 300
         left_col = 80
-        right_col = SCREEN_WIDTH // 2 + 40
-        col = 0
+        # Two columns of meal cards, leaving the right side free for the tips
+        # panel (they used to run under it). Read left→right, top→bottom.
+        tips_w = 300
+        gap = 20
+        card_w = (SCREEN_WIDTH - left_col - 40 - tips_w - 40 - gap) // 2
         for i, key in enumerate(meal_order):
             meal = meals[key]
-            x = left_col if col == 0 else right_col
+            x = left_col + (i % 2) * (card_w + gap)
             y = meal_y + (i // 2) * 115
-            if i % 2 == 1 and i > 0:
-                y = meal_y + ((i-1) // 2 + 1) * 115 if col == 1 else y
-            col = 1 - col
-
-            card_w = SCREEN_WIDTH // 2 - 120
             draw_shadow(self.screen, (x, y, card_w, 100), CORNER_RADIUS)
             draw_rounded_rect(self.screen, (255, 255, 255), (x, y, card_w, 100), CORNER_RADIUS)
 

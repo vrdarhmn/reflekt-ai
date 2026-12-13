@@ -1,0 +1,3 @@
+# Installed with --no-deps (see requirements-laptop.txt)
+mediapipe==0.10.21
+opencv-contrib-python==4.10.0.84

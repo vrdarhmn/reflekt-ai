@@ -9,6 +9,22 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from config import DATA_DIR
 
 
+_RESERVED = {"con", "prn", "aux", "nul", "guest",
+             *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
+
+
+def is_valid_name(name):
+    """A profile name is also its file name, so keep it to safe characters."""
+    if not isinstance(name, str):
+        return False
+    name = name.strip()
+    if not (1 <= len(name) <= 30) or name.startswith('.'):
+        return False
+    if name.lower() in _RESERVED:
+        return False
+    return all(ch.isalnum() or ch in " -_.'" for ch in name)
+
+
 def ensure_data_dir():
     os.makedirs(DATA_DIR, exist_ok=True)
 
@@ -30,7 +46,10 @@ def profile_exists(name):
 
 
 def create_profile(name, age=None, gender=None, height_cm=None, weight_kg=None):
-    """Create a new user profile and return it."""
+    """Create a new user profile and return it. Raises ValueError for an unsafe name."""
+    if not is_valid_name(name):
+        raise ValueError(f"Invalid profile name: {name!r}")
+    name = name.strip()
     ensure_data_dir()
     profile = {
         "name": name,

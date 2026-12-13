@@ -1,0 +1,17 @@
+# Reflekt AI on a Windows/Mac laptop (Python 3.12). The Pi uses SETUP.md instead.
+#
+#   py -3.12 -m venv venv
+#   venv\Scripts\python -m pip install -r requirements-laptop.txt
+#   venv\Scripts\python -m pip install --no-deps -r requirements-laptop-nodeps.txt
+#
+# MediaPipe 0.10.21 is the newest version that still has the hand, face and
+# body trackers (mp.solutions) this code uses. Its extra dependencies (jax,
+# jaxlib, sentencepiece, sounddevice) are not needed, so it is installed with
+# --no-deps from the second file.
+numpy==1.26.4
+pygame==2.5.2
+protobuf>=4.25.3,<5
+absl-py
+attrs
+flatbuffers
+matplotlib

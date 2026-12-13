@@ -104,3 +104,31 @@ python main.py
 Camera index: try 0 or 1 in config.py if camera doesn't open.
 MediaPipe check: `python -c "import mediapipe; print(mediapipe.__version__)"`
 Display from SSH: `export DISPLAY=:0`
+
+---
+
+## Running on a laptop (Windows) — no Pi needed
+
+```powershell
+py -3.12 -m venv venv
+venv\Scripts\python -m pip install -r requirements-laptop.txt
+venv\Scripts\python -m pip install --no-deps -r requirements-laptop-nodeps.txt
+venv\Scripts\python main.py
+```
+
+- It opens in a window scaled to your screen (F11 = fullscreen, Esc = quit).
+- Camera: the laptop webcam is used automatically. To use a photo or video
+  instead of a camera (for demos or testing):
+  `$env:REFLEKT_CAMERA="C:\path\to\video.mp4"; venv\Scripts\python main.py`
+- Mouse backup: move the mouse to steer, left click = click, right click = back.
+- Keyboard: H = home, Backspace = back (inside a module), Esc = quit.
+
+## Automatic tests
+
+```powershell
+venv\Scripts\python tests\run_tests.py
+```
+
+Tests profiles, diet maths, rep counting, every hand gesture, the real AI on
+sample photos, and clicks through every screen of the real app. Screenshots go
+to `tests\screenshots\`. Your real profiles are never touched.

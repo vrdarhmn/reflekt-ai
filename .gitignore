@@ -8,3 +8,7 @@ __pycache__/
 # Photos saved by modules/capture_face.py
 capture_*.jpg
 .env
+# Test downloads and output
+tests/samples/
+tests/screenshots/
+pip_install.log
