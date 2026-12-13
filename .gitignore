@@ -1,0 +1,10 @@
+# Personal profiles (face, body and diet data) stay on the device
+data/
+# Python environments and caches
+venv/
+.venv/
+__pycache__/
+*.pyc
+# Photos saved by modules/capture_face.py
+capture_*.jpg
+.env

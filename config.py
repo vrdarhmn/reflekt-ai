@@ -18,7 +18,7 @@ FLIP_CAMERA = True         # Mirror flip (True for a real mirror experience)
 CURSOR_SMOOTHING = 0.75    # 0.0 = no smoothing, 0.9 = very smooth (laggy)
 CLICK_HOLD_FRAMES = 8      # Frames index+middle must be up to register a click
 CURSOR_SIZE = 20
-CURSOR_COLOR = (255, 255, 255)      # White
+CURSOR_COLOR = (0, 255, 255)      # White
 CURSOR_CLICK_COLOR = (100, 200, 255) # Light blue on click
 
 # UI Theme — Apple minimal white
