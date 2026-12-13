@@ -12,3 +12,6 @@ capture_*.jpg
 tests/samples/
 tests/screenshots/
 pip_install.log
+
+# Private notes for Claude (kept local only)
+CLAUDE.md

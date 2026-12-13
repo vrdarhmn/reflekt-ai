@@ -1,5 +1,11 @@
 # Reflekt AI — Smart Mirror
 
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
+![Raspberry Pi 5](https://img.shields.io/badge/Raspberry%20Pi-5-C51A4A?logo=raspberrypi&logoColor=white)
+![MediaPipe](https://img.shields.io/badge/MediaPipe-hands%20%7C%20face%20%7C%20pose-0097A7)
+![Tests](https://img.shields.io/badge/tests-107%20passing-2E7D32)
+![License: MIT](https://img.shields.io/badge/license-MIT-yellow)
+
 A smart mirror you control with **hand gestures**. A camera behind a two-way
 mirror watches your hand, face and body, and the screen behind the glass gives
 you a **skin analysis**, a **workout coach that counts your reps and checks
@@ -190,3 +196,8 @@ automatic tests.
 
 Built with [MediaPipe](https://developers.google.com/mediapipe),
 [OpenCV](https://opencv.org) and [pygame](https://www.pygame.org).
+
+## License
+
+[MIT](LICENSE): free to use, change and share, as long as the copyright notice
+stays. Copyright (c) 2026 Warda and Souljad.
