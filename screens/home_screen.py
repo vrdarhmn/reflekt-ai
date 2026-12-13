@@ -8,7 +8,7 @@ import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from config import *
 from core.ui import (draw_rounded_rect, draw_text, draw_shadow,
-                      draw_status_bar, get_font, draw_pill)
+                      draw_status_bar, get_font, draw_pill, Button)
 
 
 class HomeScreen:
@@ -23,6 +23,9 @@ class HomeScreen:
         self._anim = 0.0
         self._module_rects = {}
         self._build_layout()
+        self.btn_switch = Button(SCREEN_WIDTH - 280, SCREEN_HEIGHT - 130, 220, 54,
+                                 "Switch User", color=(230, 230, 235),
+                                 text_color=COLOR_TEXT_PRIMARY)
 
     def _build_layout(self):
         modules = [
@@ -53,6 +56,8 @@ class HomeScreen:
     def update(self, cursor_x, cursor_y, click_fired, go_back):
         """Returns module id string if clicked, else None."""
         self._anim += 0.02
+        if click_fired and self.btn_switch.is_hovered(cursor_x, cursor_y):
+            return "switch_user"
         if click_fired:
             for mid, rect in self._module_rects.items():
                 if rect.collidepoint(cursor_x, cursor_y):
@@ -127,6 +132,8 @@ class HomeScreen:
                 arrow_font = get_font(FONT_LARGE, bold=True)
                 arrow = arrow_font.render('›', True, m['color'])
                 self.screen.blit(arrow, (x + w - 52, y + h//2 - arrow.get_height()//2))
+
+        self.btn_switch.draw(self.screen, self.btn_switch.is_hovered(cursor_x, cursor_y))
 
         # Bottom hint
         draw_text(self.screen,

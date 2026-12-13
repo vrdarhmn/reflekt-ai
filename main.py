@@ -3,8 +3,10 @@
 
 import sys
 import os
+import io
 import time
 import shutil
+import typing
 import subprocess
 import pygame
 import cv2
@@ -91,6 +93,11 @@ class PiCameraStream:
             bufsize=10**8
         )
 
+        if self.process.stdout is None:
+            raise RuntimeError("rpicam-vid gave no video stream")
+        # Popen with bufsize > 0 gives a buffered reader, which has read1()
+        self.stdout = typing.cast(io.BufferedReader, self.process.stdout)
+
         self.buffer = b""
 
     def isOpened(self):
@@ -100,7 +107,7 @@ class PiCameraStream:
 
         while True:
 
-            chunk = self.process.stdout.read1(1024)
+            chunk = self.stdout.read1(1024)
 
             if not chunk:
                 # rpicam-vid stopped: don't spin forever
@@ -160,6 +167,8 @@ class FileCamera:
     def read(self):
         if self.image is not None:
             return True, self.image.copy()
+        if self.video is None:
+            return False, None
         ok, frame = self.video.read()
         if not ok:
             # loop the video
@@ -444,7 +453,13 @@ def main(on_frame=None):
 
             app["home"].draw(cx, cy)
 
-            if selected:
+            if selected == "switch_user":
+
+                profile_screen = ProfileScreen(screen)
+                app["profile"] = None
+                app["state"] = "profile"
+
+            elif selected:
 
                 screen.fill(COLOR_BG)
 

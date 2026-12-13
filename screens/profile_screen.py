@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from config import *
 from core.ui import (draw_rounded_rect, draw_text, draw_text_wrapped,
                       draw_shadow, Button, BackButton, get_font,
-                      TextInput, draw_pill)
+                      TextInput, draw_pill, OnScreenKeyboard)
 from core.profiles import (list_profiles, load_profile, create_profile,
                             get_guest_profile, profile_exists,
                             is_valid_name)
@@ -68,6 +68,15 @@ class ProfileScreen:
         )
         self.back_btn = BackButton()
         self._pending_profile = None
+
+        # On-screen keyboards, so a profile can be made with hand gestures
+        # alone (the mirror has no physical keyboard)
+        self.kb_letters = OnScreenKeyboard(
+            ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM", ["SPACE", "DEL"]],
+            top=430, max_len=30)
+        self.kb_numbers = OnScreenKeyboard(
+            ["123", "456", "789", [".", "0", "DEL"]],
+            top=560, key_w=80, key_h=58, max_len=5, numeric=True)
 
     def handle_event(self, event):
         """Pass pygame events for keyboard input in text fields."""
@@ -149,6 +158,11 @@ class ProfileScreen:
 
     def _update_form(self, cx, cy, click):
         if click:
+            key = self.kb_letters.hit(cx, cy)
+            if key:
+                self.kb_letters.type_into(self.inp_name, key)
+                self._focus(self.inp_name)
+                return None
             if self.btn_create.is_hovered(cx, cy):
                 name = self.inp_name.text.strip()
                 if not name:
@@ -168,6 +182,13 @@ class ProfileScreen:
 
     def _update_stats(self, cx, cy, click):
         if click:
+            key = self.kb_numbers.hit(cx, cy)
+            if key:
+                target = next((i for i in (self.inp_age, self.inp_height, self.inp_weight)
+                               if i.active), self.inp_age)
+                self.kb_numbers.type_into(target, key)
+                self._focus(target)
+                return None
             # Gender selection
             for i, g in enumerate(self.gender_options):
                 rect = self._gender_rect(i)
@@ -288,6 +309,8 @@ class ProfileScreen:
             draw_text(self.screen, self.error_msg, SCREEN_WIDTH//2,
                       380, size=FONT_TINY, color=COLOR_ACCENT3, center=True)
 
+        self.kb_letters.draw(self.screen, cx, cy)
+
         self.btn_create.draw(self.screen, self.btn_create.is_hovered(cx, cy))
 
     def _draw_stats(self, cx, cy):
@@ -329,6 +352,12 @@ class ProfileScreen:
         if self.error_msg:
             draw_text(self.screen, self.error_msg, SCREEN_WIDTH//2,
                       512, size=FONT_TINY, color=COLOR_ACCENT3, center=True)
+
+        self.kb_numbers.draw(self.screen, cx, cy)
+        if not self.error_msg:
+            draw_text(self.screen, "Select a box, then type with the keypad",
+                      SCREEN_WIDTH//2, 524, size=FONT_TINY,
+                      color=COLOR_TEXT_SECONDARY, center=True)
 
         self.btn_create.label = "Save & Start"
         self.btn_create.draw(self.screen, self.btn_create.is_hovered(cx, cy))

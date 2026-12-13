@@ -429,3 +429,75 @@ class TextInput:
                 cy = self.rect.y + 10
                 pygame.draw.line(surface, COLOR_TEXT_PRIMARY,
                                  (cx, cy), (cx, self.rect.y + self.rect.h - 10), 2)
+
+
+# ------------------------------------------------------------------ #
+#  On-screen keyboard (for typing with hand gestures on the mirror)    #
+# ------------------------------------------------------------------ #
+class OnScreenKeyboard:
+    """
+    A grid of keys drawn on screen. `hit(x, y)` gives the key under the
+    cursor; `type_into(text_input, key)` applies it to a TextInput.
+    Special keys: "SPACE" and "DEL".
+    """
+
+    def __init__(self, rows, top, key_w=72, key_h=60, gap=10, max_len=30,
+                 numeric=False):
+        self.rows = rows
+        self.key_w, self.key_h, self.gap = key_w, key_h, gap
+        self.max_len = max_len
+        self.numeric = numeric
+        self.keys = []      # (label, rect)
+        y = top
+        for row in rows:
+            widths = [self._width(k) for k in row]
+            total = sum(widths) + gap * (len(row) - 1)
+            x = (SCREEN_WIDTH - total) // 2
+            for k, w in zip(row, widths):
+                self.keys.append((k, pygame.Rect(x, y, w, key_h)))
+                x += w + gap
+            y += key_h + gap
+        self.rect = self.keys[0][1].unionall([r for _, r in self.keys])
+
+    def _width(self, key):
+        if key == "SPACE":
+            return self.key_w * 4 + self.gap * 3
+        if key == "DEL":
+            return self.key_w * 2 + self.gap
+        return self.key_w
+
+    def hit(self, x, y):
+        for label, rect in self.keys:
+            if rect.collidepoint(x, y):
+                return label
+        return None
+
+    def type_into(self, text_input, key):
+        text = text_input.text
+        if key == "DEL":
+            text_input.text = text[:-1]
+            return
+        ch = " " if key == "SPACE" else key
+        if len(text) >= self.max_len:
+            return
+        if ch == " " and (not text or text.endswith(" ")):
+            return
+        if not self.numeric and ch.isalpha():
+            # Capital at the start of each word, small letters after
+            ch = ch.upper() if (not text or text.endswith(" ")) else ch.lower()
+        if self.numeric and ch == "." and "." in text:
+            return
+        text_input.text = text + ch
+
+    def draw(self, surface, cx, cy):
+        for label, rect in self.keys:
+            hovered = rect.collidepoint(cx, cy)
+            draw_shadow(surface, rect, 12, blur=4, alpha=18)
+            draw_rounded_rect(surface, (235, 244, 255) if hovered else COLOR_CARD, rect, 12)
+            if hovered:
+                pygame.draw.rect(surface, COLOR_ACCENT, rect, 2, border_radius=12)
+            shown = {"SPACE": "space", "DEL": "⌫ delete"}.get(label, label)
+            font = get_font(FONT_SMALL, bold=True)
+            surf = font.render(shown, True, COLOR_ACCENT if hovered else COLOR_TEXT_PRIMARY)
+            surface.blit(surf, (rect.centerx - surf.get_width() // 2,
+                                rect.centery - surf.get_height() // 2))

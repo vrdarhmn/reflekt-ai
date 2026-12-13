@@ -61,6 +61,12 @@ class SkinAnalyzer:
         if face_roi.size == 0:
             return None
 
+        # ---- Where the skin actually is ----
+        # Only the inside of the face outline, minus eyes, eyebrows and lips.
+        # (Measuring the whole box around the face counted hair, eyebrows,
+        # teeth and background as "blemishes" and "oil".)
+        area_mask = self._face_skin_mask(face_pts, x1, y1, face_roi.shape[:2])
+
         # ---- Skin type detection ----
         # Convert to HSV for better analysis
         hsv = cv2.cvtColor(face_roi, cv2.COLOR_BGR2HSV)
@@ -68,6 +74,11 @@ class SkinAnalyzer:
         lower_skin = np.array([0, 20, 70], dtype=np.uint8)
         upper_skin = np.array([20, 150, 255], dtype=np.uint8)
         skin_mask = cv2.inRange(hsv, lower_skin, upper_skin)
+        skin_mask = cv2.bitwise_and(skin_mask, area_mask)
+        if cv2.countNonZero(skin_mask) < 0.2 * cv2.countNonZero(area_mask):
+            # unusual lighting or skin tone outside the colour range:
+            # fall back to the face area itself
+            skin_mask = area_mask
 
         # Mean values in skin region
         mean_val = cv2.mean(face_roi, mask=skin_mask)
@@ -76,7 +87,7 @@ class SkinAnalyzer:
         # Oiliness estimation via variance in L channel
         lab = cv2.cvtColor(face_roi, cv2.COLOR_BGR2LAB)
         l_channel = lab[:, :, 0]
-        oiliness_score = float(np.std(l_channel))
+        oiliness_score = float(np.std(l_channel[skin_mask > 0]))
 
         # Normalize oiliness to 0-100
         oiliness = min(100, int(oiliness_score * 2))
@@ -113,7 +124,8 @@ class SkinAnalyzer:
         # Find dark blobs (pores, blackheads)
         inv = cv2.bitwise_not(blur)
         detector = cv2.SimpleBlobDetector_create(params)
-        dark_keypoints = detector.detect(inv)
+        dark_keypoints = [k for k in detector.detect(inv)
+                          if self._inside(skin_mask, k.pt)]
 
         # Find red areas (inflamed pimples)
         b, g, r = cv2.split(face_roi)
@@ -124,7 +136,8 @@ class SkinAnalyzer:
                                        np.ones((5, 5), np.uint8))
         contours, _ = cv2.findContours(red_thresh, cv2.RETR_EXTERNAL,
                                         cv2.CHAIN_APPROX_SIMPLE)
-        red_spots = [c for c in contours if 30 < cv2.contourArea(c) < 1500]
+        red_spots = [c for c in contours if 30 < cv2.contourArea(c) < 1500
+                     and self._inside(skin_mask, self._centre(c))]
 
         pimple_count = len(dark_keypoints) + len(red_spots)
         pimple_count = min(pimple_count, 30)  # cap display
@@ -174,6 +187,37 @@ class SkinAnalyzer:
             "spot_locations": spot_locations,
             "face_box": (x1, y1, x2 - x1, y2 - y1),
         }
+
+    @staticmethod
+    def _inside(mask, pt):
+        x, y = int(pt[0]), int(pt[1])
+        return 0 <= y < mask.shape[0] and 0 <= x < mask.shape[1] and mask[y, x] > 0
+
+    @staticmethod
+    def _centre(contour):
+        m = cv2.moments(contour)
+        if m['m00'] == 0:
+            return (-1, -1)
+        return (m['m10'] / m['m00'], m['m01'] / m['m00'])
+
+    def _face_skin_mask(self, face_pts, x1, y1, shape):
+        """Mask of the face skin: face outline minus eyes, eyebrows and lips."""
+        fm = self.mp_face_mesh
+        mask = np.zeros(shape, np.uint8)
+        pts = face_pts - np.array([x1, y1])
+
+        def region(connections):
+            idx = sorted({i for pair in connections for i in pair})
+            return cv2.convexHull(pts[idx].astype(np.int32))
+
+        cv2.fillConvexPoly(mask, region(fm.FACEMESH_FACE_OVAL), 255)
+        for part in (fm.FACEMESH_LEFT_EYE, fm.FACEMESH_RIGHT_EYE,
+                     fm.FACEMESH_LEFT_EYEBROW, fm.FACEMESH_RIGHT_EYEBROW,
+                     fm.FACEMESH_LIPS):
+            cv2.fillConvexPoly(mask, region(part), 0)
+        # keep a little away from the hairline, jaw edge and the cut-outs
+        size = max(3, int(min(shape) * 0.04)) | 1
+        return cv2.erode(mask, np.ones((size, size), np.uint8))
 
     def release(self):
         self.face_mesh.close()

@@ -186,12 +186,15 @@ class ExerciseCounter:
         angle = calc_angle(hip, knee, ankle)
         self.angle = angle
 
-        # Squat depth detection
+        # A rep is a full squat: down below 100°, then back up past 160°.
+        # (It used to count on the way down, so a set "finished" while the
+        # person was still at the bottom.)
+        if angle < 100:
+            self.stage = "down"
+        if angle > 160 and self.stage == "down":
+            self.reps += 1
         if angle > 160:
             self.stage = "up"
-        if angle < 100 and self.stage == "up":
-            self.stage = "down"
-            self.reps += 1
 
         # Posture checks
         if angle < 80:

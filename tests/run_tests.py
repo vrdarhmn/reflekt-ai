@@ -475,9 +475,6 @@ class ScriptedCamera:
 def test_click_through():
     section("Click through every screen (real app, simulated clicks)")
     get_samples()
-    os.makedirs(SHOTS, exist_ok=True)
-    for f in os.listdir(SHOTS):
-        os.remove(os.path.join(SHOTS, f))
 
     import main as app_main
     cam = ScriptedCamera()
@@ -745,8 +742,15 @@ def test_click_through():
         steps.append((make(), 3))
 
     @step()
-    def end(app):
+    def switch_user(app):
         check("back to home at the end", app["state"] == "home")
+        shot(app, "04_home.png")
+        click(*centre(app["home"].btn_switch.rect))
+
+    @step()
+    def end(app):
+        check("'Switch User' → profile picker", app["state"] == "profile"
+              and app["profile"] is None)
         return False
 
     # Guest path, run afterwards on a fresh app
@@ -845,6 +849,51 @@ def sub_existing():
 
 
 
+def test_onscreen_keyboard():
+    section("On-screen keyboard (make a profile with hand clicks only)")
+    pygame.init()
+    screen = pygame.display.set_mode((config.SCREEN_WIDTH, config.SCREEN_HEIGHT))
+    from screens.profile_screen import ProfileScreen
+    ps = ProfileScreen(screen)
+
+    def hand_click(rect_or_xy):
+        x, y = (rect_or_xy.center if hasattr(rect_or_xy, "center") else rect_or_xy)
+        ps.draw(x, y)
+        return ps.update(x, y, True, False)
+
+    def key(kb, label):
+        rect = dict(kb.keys)[label]
+        return hand_click(rect)
+
+    hand_click(ps.btn_new.rect)
+    check("name box is ready for typing straight away", ps.inp_name.active)
+    for k in ["S", "A", "R", "A", "SPACE", "SPACE", "A", "L", "I", "X", "DEL"]:
+        key(ps.kb_letters, k)
+    check("typing with on-screen keys: capitals, one space, delete",
+          ps.inp_name.text == "Sara Ali", repr(ps.inp_name.text))
+    pygame.image.save(screen, os.path.join(SHOTS, "02b_onscreen_keyboard.png"))
+
+    hand_click(ps.btn_create.rect)
+    check("on to body stats", ps.state == "new_user_stats")
+    for k in "21":
+        key(ps.kb_numbers, k)
+    hand_click(ps.inp_height.rect)
+    for k in "165":
+        key(ps.kb_numbers, k)
+    hand_click(ps.inp_weight.rect)
+    for k in ["5", "8", ".", ".", "5", "0", "DEL"]:
+        key(ps.kb_numbers, k)
+    check("keypad types into the selected box (one decimal point only)",
+          (ps.inp_age.text, ps.inp_height.text, ps.inp_weight.text) == ("21", "165", "58.5"),
+          str((ps.inp_age.text, ps.inp_height.text, ps.inp_weight.text)))
+    ps.draw(0, 0)
+    pygame.image.save(screen, os.path.join(SHOTS, "03b_onscreen_keypad.png"))
+    p = hand_click(ps.btn_create.rect)
+    check("profile saved from hand clicks alone",
+          p is not None and p["name"] == "Sara Ali" and p["age"] == 21 and p["weight_kg"] == 58.5)
+    pygame.display.quit()
+
+
 def test_camera_sources():
     section("Camera choices (photo and video as a pretend camera)")
     get_samples()
@@ -906,8 +955,13 @@ if __name__ == "__main__":
         globals()[sys.argv[sys.argv.index("--sub") + 1]]()
         sys.exit(0)
     only = sys.argv[1:]
+    os.makedirs(SHOTS, exist_ok=True)
+    if not only:
+        for f in os.listdir(SHOTS):
+            os.remove(os.path.join(SHOTS, f))
     groups = [test_profiles, test_diet, test_rep_counting, test_hand_gestures,
-              test_real_ai, test_camera_sources, test_click_through,
+              test_real_ai, test_camera_sources, test_onscreen_keyboard,
+              test_click_through,
               test_guest_and_saved_profile]
     for g in groups:
         if not only or g.__name__ in only:
